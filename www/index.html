@@ -2084,7 +2084,7 @@ const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:fals
 };
 /* GitHub's "new key" page with the settings filled in (only the repository still has to be picked there) */
 async function openWeb(url){try{if(BS.platform==='android'&&BS.native&&BS.native.openUrl){await BS.native.openUrl({url});return}}catch(e){}window.open(url,'_blank')}
-function ghKeyUrl(repo){const owner=(repo||'').split('/')[0];const q=new URLSearchParams({name:'Book Shelf sync',description:'Book Shelf keeps your places and highlights in '+(repo||'your data repository'),expires_in:'none',contents:'write'});if(owner)q.set('target_name',owner);return 'https://github.com/settings/personal-access-tokens/new?'+q}
+function ghKeyUrl(repo){const owner=(repo||'').split('/')[0];const q=new URLSearchParams({name:'Book Shelf sync '+new Date().toISOString().slice(0,16).replace('T',' '),description:'Book Shelf keeps your places and highlights in '+(repo||'your data repository'),expires_in:'none',contents:'write'});if(owner)q.set('target_name',owner);return 'https://github.com/settings/personal-access-tokens/new?'+q}
 async function checkGhToken(repo,token){
   try{const r=await fetch('https://api.github.com/repos/'+repo,{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},cache:'no-store'});const j=await r.json().catch(()=>({}));
     if(r.status===401)return 'GitHub didn’t accept this key. Copy it again and paste it.';
