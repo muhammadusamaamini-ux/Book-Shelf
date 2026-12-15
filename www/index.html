@@ -1940,7 +1940,7 @@ const GH={
     const r=await fetch('https://api.github.com/repos/'+c.repo+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+c.token,Accept:accept||'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
     return r;
   },
-  async json(method,path,body){const r=await this.req(method,path,body);let j=null;try{j=await r.json()}catch(e){}if(!r.ok){const err=new Error((j&&j.message)||('GitHub answered '+r.status));err.status=r.status;throw err}return j}
+  async json(method,path,body){const r=await this.req(method,path,body);let j=null;try{j=await r.json()}catch(e){}if(r.status===401&&Sync.state!=='err'){Sync.setState('err','Sync: key expired — tap to renew')}if(!r.ok){const err=new Error((j&&j.message)||('GitHub answered '+r.status));err.status=r.status;throw err}return j}
 };
 const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:false,remote:{},warned:{},
   shas:LS.get('ghsha',{}),files:LS.get('ghfiles',{}),sentH:LS.get('ghsent',{}),branch:null,pollT:0,polling:false,firstDone:false,
@@ -1949,7 +1949,7 @@ const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:fals
   async start(){
     if(!GH.cfg()){this.on=false;this.setState('off','Sync');return}
     this.on=true;this.setState('busy','Syncing…');
-    try{const repo=await GH.json('GET','');this.branch=repo.default_branch||'main'}catch(e){this.setState('err',e.status===401?'Sync: sign-in expired':'Sync paused');if(e.status===401||e.status===404)toast('Sync couldn’t reach your data repository. Check the token in Sync settings.');return}
+    try{const repo=await GH.json('GET','');this.branch=repo.default_branch||'main'}catch(e){this.setState('err',e.status===401?'Sync: key expired — tap to renew':'Sync paused');if(e.status===401)toast('The GitHub key for sync has expired. Renew it to keep syncing.',{label:'Renew',fn:()=>syncSheet(true)});else if(e.status===404)toast('Sync couldn’t reach your data repository.',{label:'Fix',fn:()=>syncSheet(true)});return}
     await this.poll();
     if(!this.bound){this.bound=true;
       window.addEventListener('online',()=>{this.poll();this.flush()});
@@ -2082,13 +2082,38 @@ const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:fals
     }catch(e){console.warn(e);const s=sheet(`<h2>That book couldn’t be downloaded</h2><p class="muted">${esc(e&&e.message||'Check your connection and try again.')}</p><div class="mact"><button class="btn primary" data-a="x">OK</button></div>`);s.onclick=ev=>{if(ev.target.closest('[data-a]'))closeSheet()};return false}
   }
 };
-function syncSheet(){
+/* GitHub's "new key" page with the settings filled in (only the repository still has to be picked there) */
+async function openWeb(url){try{if(BS.platform==='android'&&BS.native&&BS.native.openUrl){await BS.native.openUrl({url});return}}catch(e){}window.open(url,'_blank')}
+function ghKeyUrl(repo){const owner=(repo||'').split('/')[0];const q=new URLSearchParams({name:'Book Shelf sync',description:'Book Shelf keeps your places and highlights in '+(repo||'your data repository'),expires_in:'none',contents:'write'});if(owner)q.set('target_name',owner);return 'https://github.com/settings/personal-access-tokens/new?'+q}
+async function checkGhToken(repo,token){
+  try{const r=await fetch('https://api.github.com/repos/'+repo,{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},cache:'no-store'});const j=await r.json().catch(()=>({}));
+    if(r.status===401)return 'GitHub didn’t accept this key. Copy it again and paste it.';
+    if(r.status===404)return 'The key can’t see '+repo+'. On GitHub, under Repository access, choose Only select repositories → '+repo.split('/')[1]+'.';
+    if(!r.ok)return 'GitHub answered '+r.status+'. Try again.';
+    if(j.permissions&&!j.permissions.push)return 'The key can read but not write. Set Contents to “Read and write”.';
+    return null}catch(x){return 'No connection. Try again when you’re online.'}
+}
+function renewBlock(repo,open){return `<details class="svmore" ${open?'open':''}><summary>${open?'Renew the sync key':'Change the sync key'}</summary>
+  <ol class="muted" style="padding-left:20px;font-size:14px;margin:8px 0">
+    <li>Tap <b>Make a new key</b>. GitHub opens with everything filled in, set to <b>never expire</b>.</li>
+    <li>Under <b>Repository access</b> choose <b>Only select repositories</b> → <b>${esc(repo.split('/')[1]||'Book-Shelf-Data')}</b>, then <b>Generate token</b> and copy it.</li>
+    <li>Paste it here and tap <b>Save key</b>. Do the same on your other device.</li></ol>
+  <button class="btn" data-a="mk" style="width:100%">Make a new key on GitHub</button>
+  <label class="f" for="ghNew">New key<input type="text" id="ghNew" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
+  <p class="muted" id="ghMsg" style="font-size:13px;min-height:1em"></p>
+  <button class="btn primary" data-a="savekey" style="width:100%">Save key</button></details>`}
+function syncSheet(renew){
   const c=GH.cfg();
   if(c){const n=books.filter(b=>!b.sample&&b.k).length,cl=books.filter(b=>b.cloud).length,big=books.filter(b=>b.noUpload).length;
     const b=sheet(`<h2>Sync between your devices</h2><p class="muted">Connected to <b>${esc(c.repo)}</b>. Your shelf, places, highlights, notes and bookmarks are kept the same on every device connected to this repository.</p>
       <p class="muted stat" style="font-size:13px">${n} book${n===1?'':'s'} · status: ${esc($('#syncTxt').textContent)}${cl?` · ${cl} waiting to download here (tap them on the shelf)`:''}${big?` · ${big} too large to copy (over 45 MB), so add the file on each device`:''}</p>
+      ${renewBlock(c.repo,renew===true||Sync.state==='err')}
       <div class="mact"><button class="btn danger" data-a="off">Disconnect</button><button class="btn" data-a="now">Sync now</button><button class="btn primary" data-a="x">OK</button></div>`);
-    b.onclick=e=>{const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset.a;
+    b.onclick=async e=>{const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset.a;
+      if(k==='mk'){openWeb(ghKeyUrl(c.repo));return}
+      if(k==='savekey'){const token=$('#ghNew').value.trim();if(!token){$('#ghMsg').textContent='Paste the new key first.';return}$('#ghMsg').textContent='Checking…';
+        const err=await checkGhToken(c.repo,token);if(err){$('#ghMsg').textContent=err;return}
+        LS.set('ghsync',{...c,token});closeSheet();Sync.stop();Sync.start();toast('Key saved. Sync is back on.');return}
       if(k==='now'){Sync.sentH={};Sync.persist();books.forEach(x=>{if(!x.sample&&x.k)Sync.touch(x,1)});Sync.poll();books.forEach(x=>Sync.queueUpload(x));toast('Syncing now')}
       if(k==='off'){LS.set('ghsync',null);Sync.stop();toast('Sync turned off on this device')}
       closeSheet()};return}
@@ -2098,11 +2123,13 @@ function syncSheet(){
       <li>On GitHub, create a new <b>private</b> repository named <b>Book-Shelf-Data</b>.</li>
       <li>Go to GitHub <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>. Under <i>Repository access</i> choose <b>Only select repositories → Book-Shelf-Data</b>. Under <i>Permissions → Repository permissions</i> set <b>Contents</b> to <b>Read and write</b>. Generate it and copy the token.</li>
       <li>Paste it below. Do the same on your other device with the same token.</li></ol>
+    <button class="btn" data-a="mk" style="width:100%">Make the key on GitHub (settings filled in)</button>
     <label class="f" for="ghRepo">Data repository<input type="text" id="ghRepo" value="muhammadusamaamini-ux/Book-Shelf-Data" autocomplete="off" spellcheck="false"></label>
     <label class="f" for="ghTok">Token<input type="text" id="ghTok" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
     <p class="muted" id="ghMsg" style="font-size:13px"></p>
     <div class="mact"><button class="btn" data-a="x">Cancel</button><button class="btn primary" data-a="go">Connect</button></div>`);
   b.onclick=async e=>{const a=e.target.closest('[data-a]');if(!a)return;if(a.dataset.a==='x'){closeSheet();return}
+    if(a.dataset.a==='mk'){openWeb(ghKeyUrl($('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//,'')));return}
     const repo=$('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,''),token=$('#ghTok').value.trim();
     if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!token){$('#ghMsg').textContent='Enter the repository as owner/name and paste the token.';return}
     $('#ghMsg').textContent='Checking…';

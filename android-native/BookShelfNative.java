@@ -142,6 +142,19 @@ public class BookShelfNative extends Plugin {
         call.resolve(r);
     }
 
+    /** Opens a web page in the phone's browser (used for GitHub's "new key" page). */
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://")) { call.reject("Only https links"); return; }
+        try {
+            Intent in = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            in.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(in);
+            call.resolve();
+        } catch (Exception e) { call.reject("No browser found"); }
+    }
+
     @PluginMethod
     public void getPendingFile(PluginCall call) {
         JSObject ret = new JSObject();
