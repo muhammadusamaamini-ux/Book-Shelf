@@ -157,6 +157,17 @@ body.scanning #tabbar{display:none}
 .gen .ga{font-size:calc(var(--bw)*.085);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fmt{position:absolute;top:6px;right:6px;z-index:2;font-size:10px;font-weight:700;letter-spacing:.8px;padding:2px 6px;border-radius:5px;background:rgba(20,20,20,.72);color:#fff}
 .fmt.conv{background:#8F6420}
+.fmt.fin{right:auto;left:6px;background:#2F7A4F}
+.finy{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.finy summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none;min-height:36px}
+.finy summary::-webkit-details-marker{display:none}
+.finy summary b{font-family:var(--f-display);font-weight:400;font-size:20px}
+.finy summary span,.finy h3 span{color:var(--ink-2);font-size:13px;font-weight:500}
+.finy h3{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-2);margin:12px 0 2px}
+.finy button{display:block;width:calc(100% + 16px);margin:0 -8px;padding:10px 8px;border:0;border-radius:10px;background:transparent;text-align:start;font-weight:500;overflow-wrap:anywhere}
+.finy button:hover{background:var(--panel-2)}
+.finw{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
+.finw select{display:block;width:100%;margin-top:6px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--wall);padding:0 10px;color:var(--ink)}
 .fmt.cloud{top:auto;bottom:10px;right:auto;left:8px;background:#2F6FB3}
 .item.isc .cover img,.item.isc .gen{opacity:.55}
 .sync{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink-2);font-size:13px;font-weight:600}
@@ -607,6 +618,7 @@ body.tts-open .pages{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 340px
     <button data-tab="conv" aria-pressed="false">Converted</button>
     <button data-tab="docs" aria-pressed="false">Documents</button>
     <span id="ftabs" class="ftabs"></span>
+    <button id="finBtn" aria-label="Books I have read" title="Books I’ve read">✓ Read<small id="finN"></small></button>
     <span class="sp"></span>
     <select id="sort" aria-label="Sort shelf"><option value="recent">Recently read</option><option value="added">Recently added</option><option value="title">Title A–Z</option></select>
   </nav>
@@ -1976,6 +1988,7 @@ const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:fals
     finally{this.polling=false}
   },
   async firstSync(){
+    if(Fin.all().length)Fin.sync();
     for(const b of [...books]){if(b.sample)continue;
       if(!b.k||(b.k[0]==='x'&&!b.cloud)){try{const f=await Store.getFile(b.id);if(f){const old=b.k,nk=await hashBuf(await f.arrayBuffer());if(nk&&nk!==old){b.k=nk;if(old){b.fileKs=[...new Set([...(b.fileKs||[]),old])];this.write('b-'+old,{k:old,deleted:true,deletedAt:Date.now(),mergedInto:nk});this.write('h-'+old,{k:old,items:[],bm:[],tomb:{},bmTomb:{}})}}await Store.putBook(b)}}catch(e){}}
       if(b.k){this.touch(b,1);if(!b.cloud&&!b.assetId)this.queueUpload(b)}}
@@ -1999,8 +2012,8 @@ const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:fals
       const put=()=>GH.json('PUT','/contents/'+path,{message:'Book Shelf sync',content:utf8B64(JSON.stringify(body)),branch:this.branch||undefined,...(this.shas[path]?{sha:this.shas[path]}:{})});
       try{const r=await put();this.shas[path]=r.content.sha;this.persist();if(!this.uploading&&!this.dirty.size)this.setState('ok','Synced')}
       catch(e){
-        if(e.status===409||e.status===422){try{const cur=await GH.json('GET','/contents/'+path+'?ref='+encodeURIComponent(this.branch||'main'));this.shas[path]=cur.sha;this.apply(docId,JSON.parse(b64Utf8(cur.content)));delete this.sentH[docId];this.persist();const k=docId.slice(2);const bb=books.find(x=>x.k===k);if(bb)this.touch(bb,1)}catch(x){console.warn(x)}return}
-        console.warn(e);delete this.sentH[docId];this.persist();this.setState('err',navigator.onLine?'Sync paused':'Offline');const k=docId.slice(2);setTimeout(()=>{const bb=books.find(x=>x.k===k);if(bb)this.touch(bb)},30000)}
+        if(e.status===409||e.status===422){try{const cur=await GH.json('GET','/contents/'+path+'?ref='+encodeURIComponent(this.branch||'main'));this.shas[path]=cur.sha;this.apply(docId,JSON.parse(b64Utf8(cur.content)));delete this.sentH[docId];this.persist();if(docId==='d-finished'){Fin.sync();return}const k=docId.slice(2);const bb=books.find(x=>x.k===k);if(bb)this.touch(bb,1)}catch(x){console.warn(x)}return}
+        console.warn(e);delete this.sentH[docId];this.persist();this.setState('err',navigator.onLine?'Sync paused':'Offline');const k=docId.slice(2);setTimeout(()=>{if(docId==='d-finished'){Fin.sync();return}const bb=books.find(x=>x.k===k);if(bb)this.touch(bb)},30000)}
     });
   },
   removed(b){if(!this.on||!b.k||b.sample)return;const k=b.k;
@@ -2012,7 +2025,8 @@ const Sync={on:false,state:'off',timers:{},dirty:new Set(),upq:[],uploading:fals
       if(tb>ta||(tb===ta&&o.pending&&!x.pending)||(tb===ta&&!o.rects&&x.rects))m.set(x.id,x)}
     return byIdSort([...m.values()].filter(x=>!(tomb&&tomb[x.id])))},
   apply(docId,d){
-    if(!d)return;this.remote[docId]=d;const kind=docId.slice(0,2),k=docId.slice(2);
+    if(!d)return;if(docId==='d-finished'){Fin.merge(d.items);this.sentH[docId]=strHash(canon(d));Fin.sync();return}
+    this.remote[docId]=d;const kind=docId.slice(0,2),k=docId.slice(2);
     let b=books.find(x=>x.k===k);
     if(kind==='b-'){
       if(d.deleted&&d.mergedInto){this.sentH[docId]=strHash(canon(d));
@@ -2114,7 +2128,7 @@ function syncSheet(renew){
       if(k==='savekey'){const token=$('#ghNew').value.trim();if(!token){$('#ghMsg').textContent='Paste the new key first.';return}$('#ghMsg').textContent='Checking…';
         const err=await checkGhToken(c.repo,token);if(err){$('#ghMsg').textContent=err;return}
         LS.set('ghsync',{...c,token});closeSheet();Sync.stop();Sync.start();toast('Key saved. Sync is back on.');return}
-      if(k==='now'){Sync.sentH={};Sync.persist();books.forEach(x=>{if(!x.sample&&x.k)Sync.touch(x,1)});Sync.poll();books.forEach(x=>Sync.queueUpload(x));toast('Syncing now')}
+      if(k==='now'){Sync.sentH={};Sync.persist();books.forEach(x=>{if(!x.sample&&x.k)Sync.touch(x,1)});if(Fin.all().length)Fin.sync();Sync.poll();books.forEach(x=>Sync.queueUpload(x));toast('Syncing now')}
       if(k==='off'){LS.set('ghsync',null);Sync.stop();toast('Sync turned off on this device')}
       closeSheet()};return}
   const b=sheet(`<h2>Set up sync</h2>
@@ -2149,12 +2163,13 @@ function refreshOpenAnns(b){
 }
 $('#syncBtn').addEventListener('click',syncSheet);
 $('#appMenuBtn').addEventListener('click',appMenu);
+$('#finBtn').addEventListener('click',()=>Fin.sheet());
 
 /* ================= shelf ================= */
 let tab=LS.get('tab','all'),sortBy=LS.get('sort2','recent');
-function coverHtml(b){
+function coverHtml(b,read){
   const img=b.cover?`<img src="${b.cover}" alt="" loading="lazy">`:`<div class="gen"><span class="gt">${esc(b.title)}</span><span><span class="rule" style="display:block"></span><span class="ga">${esc(b.author||'')}</span></span></div>`;
-  const fmt=(b.sourceId||b.srcK?'<span class="fmt conv">EPUB</span>':`<span class="fmt"${isOffice(b)?` style="background:hsl(${OFFICE_HUE[b.format]} 55% 32%)"`:''}>${FMT_LABEL[b.format]||b.format.toUpperCase()}</span>`)+(b.cloud?'<span class="fmt cloud" title="On your other device">☁ Tap to get</span>':'');
+  const fmt=(b.sourceId||b.srcK?'<span class="fmt conv">EPUB</span>':`<span class="fmt"${isOffice(b)?` style="background:hsl(${OFFICE_HUE[b.format]} 55% 32%)"`:''}>${FMT_LABEL[b.format]||b.format.toUpperCase()}</span>`)+(b.cloud?'<span class="fmt cloud" title="On your other device">☁ Tap to get</span>':'')+(read&&Fin.of(b,read)?'<span class="fmt fin">✓ Read</span>':'');
   const pr=b.progress>0.005?`<span class="prog"><i style="width:${Math.round(b.progress*100)}%"></i></span>`:'';
   return `<div class="cover" style="--h:${b.hue||200}">${img}${fmt}${pr}</div>`;
 }
@@ -2168,6 +2183,7 @@ function renderShelf(){try{Upd.paint()}catch(e){}
   $('#sort').value=sortBy;
   const pdfs=books.filter(b=>b.format==='pdf').length,eps=books.filter(b=>b.format==='epub').length,docs=books.filter(isOffice).length;
   $('#stat').textContent=books.length?`${pdfs+eps} book${pdfs+eps===1?'':'s'}${docs?` · ${docs} document${docs>1?'s':''}`:''}`:'Your reading room';
+  const read=Fin.live(),rn=Fin.counts().yr;$('#finN').textContent=rn?' '+rn:'';
   const sh=$('#shelves');const W=sh.clientWidth||900;const small=W<560;
   const bw=small?Math.floor((W-24-2*14)/3):(W<860?112:128);const gap=small?14:26;
   sh.style.setProperty('--bw',bw+'px');sh.style.setProperty('--gap',gap+'px');
@@ -2177,7 +2193,7 @@ function renderShelf(){try{Upd.paint()}catch(e){}
   let html='';
   if(!list.length){html+=q?`<div class="empty"><h2>Nothing matches “${esc(q)}”</h2><p>Try another word from the title or author.</p></div>`:`<div class="empty"><h2>${tab==='conv'?'No converted books yet':'This shelf is empty'}</h2><p>${tab==='conv'?'Open a PDF’s menu and choose Convert to EPUB.':'Add a PDF or EPUB, or drop files anywhere on this page.'}</p></div>`}
   for(const r of rows){
-    html+=`<div class="shelf"><div class="row">${r.map(b=>`<div class="item${b.cloud?' isc':''}"><button class="book" data-open="${b.id}" title="${esc(b.title)}" aria-label="${esc(b.title)}">${coverHtml(b)}</button><button class="more" data-more="${b.id}" aria-label="Options for ${esc(b.title)}"><svg class="i"><use href="#i-more"/></svg></button></div>`).join('')}</div><div class="plank"></div><div class="labels">${r.map(b=>`<span>${esc(b.title)}</span>`).join('')}</div></div>`;
+    html+=`<div class="shelf"><div class="row">${r.map(b=>`<div class="item${b.cloud?' isc':''}"><button class="book" data-open="${b.id}" title="${esc(b.title)}" aria-label="${esc(b.title)}">${coverHtml(b,read)}</button><button class="more" data-more="${b.id}" aria-label="Options for ${esc(b.title)}"><svg class="i"><use href="#i-more"/></svg></button></div>`).join('')}</div><div class="plank"></div><div class="labels">${r.map(b=>`<span>${esc(b.title)}</span>`).join('')}</div></div>`;
   }
   sh.innerHTML=html;
 }
@@ -2200,6 +2216,70 @@ window.addEventListener('dragleave',()=>{dragN=Math.max(0,dragN-1);if(!dragN)$('
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>{e.preventDefault();dragN=0;$('#drop').hidden=true;if(e.dataTransfer&&e.dataTransfer.files.length)importFiles(e.dataTransfer.files)});
 
+
+/* ================= books I've read (by month and year) =================
+   A list of its own: a book stays here even after it is removed from the shelf. Each entry: {id, t: name, at: date finished, mt: changed, k: book key, del}. */
+const FIN_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const Fin={
+  all(){return LS.get('finished',[])},
+  live(){return this.all().filter(x=>!x.del).sort((a,b)=>b.at-a.at)},
+  save(list){LS.set('finished',list);this.sync();renderShelfSoon()},
+  sync(){try{if(Sync.on)Sync.write('d-finished',this.doc())}catch(e){console.warn(e)}},
+  doc(){return{items:byIdSort(this.all())}},
+  /* from another device: for each entry the newest change wins */
+  merge(items){
+    const m=new Map(this.all().map(x=>[x.id,x]));
+    for(const x of items||[]){if(!x||!x.id||typeof x.t!=='string'||!(x.at>0))continue;const o=m.get(x.id);if(!o||(x.mt||0)>(o.mt||0))m.set(x.id,x)}
+    LS.set('finished',byIdSort([...m.values()]));renderShelfSoon();
+  },
+  add(t,at,k){this.save([...this.all(),{id:uid(),t,at,mt:Date.now(),k:k||null}])},
+  change(id,o){this.save(this.all().map(x=>x.id===id?{...x,...o,mt:Date.now()}:x))},
+  when(at){const d=new Date(at);return FIN_MONTHS[d.getMonth()]+' '+d.getFullYear()},
+  /* the newest entry for this book, whichever copy (PDF or EPUB) was read */
+  of(b,live){
+    const keys=new Set([b.k,b.srcK,...(b.fileKs||[])]);for(const id of [b.sourceId,b.convertedId]){const x=id&&byId(id);if(x)keys.add(x.k)}
+    const t=normT(b.title);return (live||this.live()).find(x=>(x.k&&keys.has(x.k))||(t.length>2&&normT(x.t)===t))||null;
+  },
+  counts(){const n=new Date(),y=n.getFullYear(),m=n.getMonth();let yr=0,mo=0;for(const x of this.live()){const d=new Date(x.at);if(d.getFullYear()===y){yr++;if(d.getMonth()===m)mo++}}return{yr,mo}},
+  finish(b){this.add(b.title,Date.now(),b.k);toast(`Added to your ${this.when(Date.now())} list`,{label:'See list',fn:()=>this.sheet()})},
+  /* after a book is closed at its last pages */
+  ask(bookId){
+    const b=byId(bookId);if(!b||b.sample||isOffice(b)||(b.format==='pdf'&&(b.pages||0)<20))return;
+    if((b.progress||0)<0.97){if(b.finNo&&(b.progress||0)<0.9){b.finNo=false;Store.putBook(b)}return}
+    if(b.finNo||!$('#modal').hidden||$('#app').hidden||this.of(b))return;
+    const s=sheet(`<h2>Did you finish this book?</h2><p class="muted" style="margin:0">“${esc(b.title)}” will be added to your books read in ${this.when(Date.now())}.</p><div class="mact"><button class="btn" data-a="no">Not yet</button><button class="btn primary" data-a="yes">Yes, finished</button></div>`);
+    s.onclick=e=>{const a=e.target.closest('[data-a]');if(!a)return;closeSheet();if(a.dataset.a==='yes')this.finish(b);else{b.finNo=true;Store.putBook(b)}};
+  },
+  sheet(){
+    const list=this.live(),years=new Map();
+    for(const x of list){const d=new Date(x.at),y=d.getFullYear(),m=d.getMonth();if(!years.has(y))years.set(y,new Map());const ms=years.get(y);if(!ms.has(m))ms.set(m,[]);ms.get(m).push(x)}
+    const n=k=>k+' book'+(k===1?'':'s');let first=true;
+    const html=[...years].map(([y,ms])=>{const tot=[...ms.values()].reduce((a,l)=>a+l.length,0);const o=first?'open':'';first=false;
+      return `<details class="finy" ${o}><summary><b>${y}</b><span class="stat">${n(tot)}</span></summary>${[...ms].map(([m,l])=>`<h3>${FIN_MONTHS[m]}<span class="stat">${l.length}</span></h3>${l.map(x=>`<button data-fin="${esc(x.id)}" dir="auto">${esc(x.t)}</button>`).join('')}`).join('')}</details>`}).join('');
+    const b=sheet(`<h2>Books I’ve read</h2><p class="muted stat" style="margin:0">${list.length?n(list.length)+' in all. Tap a book to change it.':'Nothing here yet. When you close a book at its last page, Book Shelf asks if you finished it. You can also add books yourself.'}</p>${html}<div class="mact"><button class="btn" data-a="x">Close</button><button class="btn primary" data-a="add">Add a book</button></div>`);
+    b.onclick=e=>{const f=e.target.closest('[data-fin]');if(f){this.edit(list.find(x=>x.id===f.dataset.fin));return}
+      const a=e.target.closest('[data-a]');if(!a)return;if(a.dataset.a==='add')this.edit(null);else closeSheet()};
+  },
+  edit(x){
+    const d=new Date(x?x.at:Date.now()),now=new Date().getFullYear();let ys='';for(let y=Math.max(now,d.getFullYear());y>=Math.min(1970,d.getFullYear());y--)ys+=`<option ${y===d.getFullYear()?'selected':''}>${y}</option>`;
+    const b=sheet(`<h2>${x?'Change this book':'Add a book you’ve read'}</h2><label class="f" for="finT">Book name<input type="text" id="finT" dir="auto" maxlength="200" value="${esc(x?x.t:'')}" autocomplete="off"></label>
+      <div class="finw"><label class="f" for="finM">Finished in<select id="finM">${FIN_MONTHS.map((m,i)=>`<option value="${i}" ${i===d.getMonth()?'selected':''}>${m}</option>`).join('')}</select></label><label class="f" for="finY">Year<select id="finY">${ys}</select></label></div>
+      <div class="mact">${x?'<button class="btn danger" data-a="del" style="margin-right:auto">Remove</button>':''}<button class="btn" data-a="x">Cancel</button><button class="btn primary" data-a="ok">Save</button></div>`);
+    if(!x)setTimeout(()=>{const i=$('#finT');if(i)i.focus()},60);
+    b.onclick=e=>{const a=e.target.closest('[data-a]');if(!a)return;const k=a.dataset.a;
+      if(k==='ok'){const t=$('#finT').value.trim().replace(/\s+/g,' ');if(!t){$('#finT').focus();return}
+        const m=+$('#finM').value,y=+$('#finY').value;const at=m===d.getMonth()&&y===d.getFullYear()?d.getTime():new Date(y,m,15,12).getTime();
+        if(x)this.change(x.id,{t,at});else this.add(t,at)}
+      if(k==='del')this.change(x.id,{del:true});
+      this.sheet()};
+  },
+  /* opens the book that was being read last (used by Focus Guard's reading reminder) */
+  openLast(){
+    if(Tabs.active)return;
+    const b=books.filter(x=>!x.sample&&!isOffice(x)&&x.openedAt&&!(x.progress>=0.97&&this.of(x))).sort((p,q)=>q.openedAt-p.openedAt)[0];
+    if(b)openBook(b);
+  }
+};
 
 /* ---------- folders on the shelf ---------- */
 function folderList(){const set=new Set(LS.get('folders',[]));for(const b of books)if(b.folder)set.add(b.folder);return [...set].sort((a,b)=>a.localeCompare(b))}
@@ -2247,6 +2327,7 @@ function bookMenu(b){
     ${b.format==='pdf'?(conv?`<button data-m="openconv"><svg class="i"><use href="#i-type"/></svg><span>Read the EPUB version<small>Adjustable text, made from this PDF</small></span></button><button data-m="convert"><svg class="i"><use href="#i-conv"/></svg><span>Convert again</span></button>`:`<button data-m="convert"><svg class="i"><use href="#i-conv"/></svg><span>Convert to EPUB<small>${b.hasText?'Reflowable text you can resize and narrow':'Scanned pages will be kept as pictures'}</small></span></button>`):''}
     ${src?`<button data-m="opensrc"><svg class="i"><use href="#i-file"/></svg><span>Open original PDF</span></button>`:''}
     ${b.format==='pdf'&&!b.cloud?'<button data-m="tools"><svg class="i"><use href="#i-file"/></svg><span>PDF tools<small>Organise pages, merge, split, compress, convert…</small></span></button>':''}
+    ${isOffice(b)?'':(f=>`<button data-m="fin"><svg class="i"><use href="#i-mark"/></svg><span>${f?'Read in '+Fin.when(f.at)+'<small>Open your list of books read</small>':'I finished this book<small>Add it to your list of books read</small>'}</span></button>`)(Fin.of(b))}
     <button data-m="save"><svg class="i"><use href="#i-down"/></svg><span>Save ${b.format.toUpperCase()} file</span></button>
     <button data-m="rename"><svg class="i"><use href="#i-edit"/></svg><span>Edit title and author</span></button>
     <button data-m="folder"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Move to folder…<small>${b.folder?'In “'+esc(b.folder)+'”':'Not in a folder'}</small></span></button>
@@ -2259,6 +2340,7 @@ function bookMenu(b){
     else if(m==='openconv'){closeSheet();openBook(conv)}
     else if(m==='opensrc'){closeSheet();openBook(src)}
     else if(m==='convert')openConvert(b);
+    else if(m==='fin'){if(Fin.of(b))Fin.sheet();else{closeSheet();Fin.finish(b)}}
     else if(m==='save'){closeSheet();saveFile(b)}
     else if(m==='tools'){pdfToolsMenu(b)}
     else if(m==='rename')renameBook(b);
@@ -3627,7 +3709,7 @@ const BS={
   /* files opened from outside ("Open with" / Share) */
   async takeIncoming(){
     try{
-      if(this.platform==='android'){const r=await this.native.getPendingFile();if(r&&r.path){const res=await fetch(window.Capacitor.convertFileSrc('file://'+r.path));const buf=await res.arrayBuffer();await openIncoming(new File([buf],r.name||'file',{type:r.mime||''}))}}
+      if(this.platform==='android'){const r=await this.native.getPendingFile();if(r&&r.keepReading&&!r.path){Fin.openLast();return}if(r&&r.path){const res=await fetch(window.Capacitor.convertFileSrc('file://'+r.path));const buf=await res.arrayBuffer();await openIncoming(new File([buf],r.name||'file',{type:r.mime||''}))}}
       else if(this.platform==='windows'){const list=await window.electronAPI.takePendingFiles();for(const f of list||[])await openIncoming(new File([f.data],f.name))}
     }catch(e){console.warn(e)}
   }
@@ -3758,6 +3840,7 @@ function appMenu(){
    <div class="menu">
     <button data-m="upd"><svg class="i"><use href="#i-down"/></svg><span>Updates<small>${Upd.avail&&Upd.set.skipped!==Upd.avail.ver?'<b style="color:#C0392B">New version '+esc(Upd.avail.ver)+' available</b>':'Check now, notification settings'}</small></span></button>
     <button data-m="sync"><svg class="i"><use href="#i-rot"/></svg><span>Sync between devices<small>${Sync.on?'Connected':'Set up with a private GitHub repository'}</small></span></button>
+    <button data-m="fin"><svg class="i"><use href="#i-mark"/></svg><span>Books I’ve read<small>${(c=>c.yr?`${c.yr} this year, ${c.mo} this month`:'By month and year')(Fin.counts())}</small></span></button>
     <button data-m="tools"><svg class="i"><use href="#i-file"/></svg><span>PDF tools<small>Merge PDFs, pictures to PDF</small></span></button>
     <button data-m="dict"><svg class="i"><use href="#i-search"/></svg><span>Dictionary<small>Works offline</small></span></button>
     <button data-m="look"><svg class="i"><use href="#i-eye"/></svg><span>Appearance<small>${({dark:'Dark',light:'Light',system:'Follows your device'})[LS.get('look','dark')]||'Dark'}</small></span></button>
@@ -3768,7 +3851,7 @@ function appMenu(){
    </div><div class="mact"><button class="btn" data-a="x">Close</button></div>`);
   b.onclick=e=>{const a=e.target.closest('[data-m],[data-a]');if(!a)return;const m=a.dataset.m;
     if(!m){closeSheet();return}
-    if(m==='dlpop'){dlPopSheet();return}if(m==='look'){lookSheet();return}if(m==='keys'){keysSheet();return}if(m==='upd'){Upd.settings();return}else if(m==='imp'){closeSheet();importShelfmark()}else if(m==='sync')syncSheet();else if(m==='tools')shelfPdfTools();else if(m==='dict'){closeSheet();openDict();setTimeout(()=>$('#dictQ').focus(),60)}
+    if(m==='fin'){Fin.sheet();return}if(m==='dlpop'){dlPopSheet();return}if(m==='look'){lookSheet();return}if(m==='keys'){keysSheet();return}if(m==='upd'){Upd.settings();return}else if(m==='imp'){closeSheet();importShelfmark()}else if(m==='sync')syncSheet();else if(m==='tools')shelfPdfTools();else if(m==='dict'){closeSheet();openDict();setTimeout(()=>$('#dictQ').focus(),60)}
     else if(m==='about')sheet(`<h2>About Book Shelf</h2><p class="muted">Your personal reader for PDF, EPUB, Word, Excel and PowerPoint files.</p><p class="muted" style="font-size:13px">Dictionary: Open English WordNet 2024 (CC BY 4.0), globalwordnet.github.io. PDF rendering: PDF.js. Editing: pdf-lib, SheetJS, mammoth, docx-preview, JSZip.</p><div class="mact"><button class="btn primary" data-a="x">OK</button></div>`).onclick=ev=>{if(ev.target.closest('[data-a]'))closeSheet()}};
 }
 
@@ -5333,12 +5416,12 @@ const Tabs={list:[],active:null,last:null,split:null,pick:null,imm:false,
   turn(){if(!this.split)return;this.split.dir=this.split.dir==='h'?'v':'h';this.layout()},
   activate(id){
     const t=id&&this.get(id);if(!t){this.showShelf();return}
-    this.active=id;this.last=id;t.used=Date.now();this.ensure(t);
+    this.active=id;this.last=id;this.lastBook=t.bookId;t.used=Date.now();this.ensure(t);
     if(this.inSplit(id)){const o=this.get(this.split.a===id?this.split.b:this.split.a);if(o){o.used=Date.now();this.ensure(o)}}
     this.trim();this.layout();
     setTimeout(()=>{try{t.frame.contentWindow.focus()}catch(e){}},30);
   },
-  focus(id){if(this.active!==id&&this.inSplit(id)&&this.inSplit(this.active)){this.active=id;this.last=id;this.layout()}},
+  focus(id){if(this.active!==id&&this.inSplit(id)&&this.inSplit(this.active)){this.active=id;this.last=id;this.lastBook=(this.get(id)||{}).bookId;this.layout()}},
   ensure(t){
     if(t.frame)return;const f=document.createElement('iframe');
     f.setAttribute('allow','fullscreen; clipboard-write; autoplay');f.setAttribute('allowfullscreen','');
@@ -5368,7 +5451,7 @@ const Tabs={list:[],active:null,last:null,split:null,pick:null,imm:false,
   closeOthers(id){for(const t of [...this.list])if(t.id!==id){if(t.frame){try{const w=t.frame.contentWindow;if(w&&w.tabCanSleep&&!w.tabCanSleep())continue}catch(e){}}this.close(t.id)}},
   dropBook(bid){const t=this.byBook(bid);if(!t)return;if(t.frame){t.frame.remove();t.frame=null}const id=t.id;this.list.splice(this.list.indexOf(t),1);
     if(this.inSplit(id))this.split=null;if(this.active===id){this.active=null;this.layout()}else this.layout()},
-  showShelf(){this.active=null;this.layout();renderShelf()},
+  showShelf(){const lb=this.lastBook;this.lastBook=null;this.active=null;this.layout();renderShelf();if(lb)setTimeout(()=>Fin.ask(lb),400)},
   immersive(id,on){if(id!==this.active)return;on=!!on&&!this.inSplit(id)&&innerWidth<700;if(on!==this.imm){this.imm=on;document.body.classList.toggle('tabs-imm',on)}},
   layout(){
     const has=this.list.length>0;document.body.classList.toggle('hastabs',has);

@@ -37,6 +37,7 @@ public class BookShelfNative extends Plugin {
     private byte[] pendingSave;
     private static String pendingUpdate;
     private static boolean pendingUpdateGo;
+    private static boolean pendingKeepReading;
 
     /** Copies a file opened with "Open with" / "Share" into the app cache. Returns true if a file was taken. */
     static boolean handleIntent(Activity a, Intent i) {
@@ -48,6 +49,12 @@ public class BookShelfNative extends Plugin {
             i.removeExtra("bookshelf_update");
             i.removeExtra("bookshelf_update_go");
             NotificationManagerCompat.from(a).cancel(UpdateWorker.NOTE_ID);
+            return true;
+        }
+        // Focus Guard's reading reminder: go straight to the book that was open last.
+        if (i.getBooleanExtra("bookshelf_keep_reading", false)) {
+            i.removeExtra("bookshelf_keep_reading");
+            pendingKeepReading = true;
             return true;
         }
         String act = i.getAction();
@@ -164,6 +171,8 @@ public class BookShelfNative extends Plugin {
             ret.put("mime", pendingMime);
             pendingFile = null;
         }
+        ret.put("keepReading", pendingKeepReading);
+        pendingKeepReading = false;
         call.resolve(ret);
     }
 
