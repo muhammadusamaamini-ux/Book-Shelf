@@ -207,6 +207,7 @@ svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stro
 .pg{position:relative;background:var(--page);box-shadow:0 2px 10px rgba(0,0,0,.25);flex:none}
 .pg canvas{position:absolute;inset:0;width:100%;height:100%}
 .pg .pn{position:absolute;inset:0;display:grid;place-items:center;color:#9a9a94;font-size:14px}
+.pg>canvas~.pn{display:none}
 .pscroll[data-pf="night"] .pg{background:#111}
 .pscroll[data-pf="night"] canvas{filter:invert(.9) hue-rotate(180deg)}
 .pscroll[data-pf="sepia"] canvas{filter:sepia(.45) saturate(1.1) brightness(.96)}
