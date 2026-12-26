@@ -47,6 +47,9 @@ if (!man.includes('REQUEST_INSTALL_PACKAGES'))
 // camera for the scanner (asked the first time you scan)
 if (!man.includes('android.permission.CAMERA'))
   man = man.replace('</manifest>', '    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>');
+// microphone for voice comments (asked the first time you record)
+if (!man.includes('android.permission.RECORD_AUDIO'))
+  man = man.replace('</manifest>', '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>');
 if (!man.includes('POST_NOTIFICATIONS'))
   man = man.replace('</manifest>', '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>');
 fs.writeFileSync(manPath, man);
